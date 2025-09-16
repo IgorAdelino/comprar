@@ -12,22 +12,17 @@ import { Input } from "@/components/Input";
 import { FilterStatus } from "@/types/FilterStatus";
 import { Filter } from "@/components/Filter";
 import { Item } from "@/components/Item";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { itemsStorage, ItemStorage } from "@/storage/itemsStorage";
 
 const FILTER_STATUS: FilterStatus[] = [FilterStatus.PENDING, FilterStatus.DONE];
-
-type ItemData = {
-  id: string;
-  description: string;
-  status: FilterStatus;
-};
 
 export function Home() {
   const [filter, setFilter] = useState<FilterStatus>(FilterStatus.PENDING);
   const [description, setDescription] = useState("");
-  const [items, setItems] = useState<ItemData[]>([]);
+  const [items, setItems] = useState<ItemStorage[]>([]);
 
-  function handleAddItem() {
+  async function handleAddItem() {
     if (!description.trim()) {
       Alert.alert("Adicionar item", "Digite o nome do item para adicionar");
     }
@@ -38,8 +33,70 @@ export function Home() {
       status: FilterStatus.PENDING,
     };
 
-    setItems((prevItems) => [...prevItems, newItem]);
+    await itemsStorage.add(newItem);
+    await getItemsByFilter();
+
+    setFilter(FilterStatus.PENDING);
+    Alert.alert("Adicionado", `${description} adicionado com sucesso`);
+    setDescription("");
   }
+
+  async function handleRemoveItem(id: string) {
+    try {
+      await itemsStorage.remove(id);
+      await getItemsByFilter();
+    } catch (error) {
+      console.log(error);
+      Alert.alert("Erro", "Não foi possível remover o item.");
+    }
+  }
+
+  async function handleClearItems() {
+    Alert.alert("Limpar", "Deseja remover todos?", [
+      { text: "Não", style: "cancel" },
+      {
+        text: "Sim",
+        onPress: async () => {
+          await onClear();
+        },
+      },
+    ]);
+  }
+
+  async function onClear() {
+    try {
+      await itemsStorage.clear();
+      setItems([]);
+      await getItemsByFilter();
+    } catch (error) {
+      console.log(error);
+      Alert.alert("Erro", "Não foi possível limpar os itens.");
+    }
+  }
+
+  async function getItemsByFilter() {
+    try {
+      const response = await itemsStorage.getByStatus(filter);
+      setItems(response);
+    } catch (error) {
+      console.log(error);
+      Alert.alert("Erro", "Não foi possível filtrar os itens.");
+    }
+  }
+
+  async function handleToggleStatus(id: string) {
+    try {
+      await itemsStorage.toggleStatus(id);
+      await getItemsByFilter();
+    } catch (error) {
+      console.log(error);
+      Alert.alert("Erro", "Não foi possível alterar o status do item.");
+    }
+  }
+
+  useEffect(() => {
+    getItemsByFilter();
+  }, [filter]);
 
   return (
     <View style={styles.container}>
@@ -49,6 +106,7 @@ export function Home() {
         <Input
           placeholder="O que você precisa comprar?"
           onChangeText={setDescription}
+          value={description}
         />
         <Button title="Adicionar" onPress={handleAddItem} />
       </View>
@@ -63,14 +121,23 @@ export function Home() {
               onPress={() => setFilter(status)}
             />
           ))}
-          <TouchableOpacity style={styles.clearButton}>
+          <TouchableOpacity
+            style={styles.clearButton}
+            onPress={handleClearItems}
+          >
             <Text style={styles.clearButton}>Limpar</Text>
           </TouchableOpacity>
         </View>
 
         <FlatList
           data={items}
-          renderItem={({ item }) => <Item data={item} />}
+          renderItem={({ item }) => (
+            <Item
+              data={item}
+              onRemove={() => handleRemoveItem(item.id)}
+              onToggleStatus={() => handleToggleStatus(item.id)}
+            />
+          )}
           keyExtractor={(item) => item.id.toString()}
           showsVerticalScrollIndicator={false}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
